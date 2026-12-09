@@ -11,14 +11,20 @@ on:
       - 'patches/**'
       - scripts/build-u03-package.sh
       - .github/workflows/u03-package.yml
+      - inputs/u06-cd-repro.lock.json
+      - scripts/audit-u04-u05.py
 
 permissions:
   contents: read
+  actions: read
 
 jobs:
   package:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      artifact_digest: ${{ steps.upload.outputs.artifact-digest }}
     steps:
       - name: Check out project
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -42,10 +48,68 @@ jobs:
         run: |
           set -euo pipefail
           bash scripts/build-u03-package.sh evidence/package 2>&1 | tee evidence/u03.log
+      - name: Require exact C/D APK fingerprint
+        shell: bash
+        run: |
+          set -euo pipefail
+          name=$(jq -r .apk_name inputs/u06-cd-repro.lock.json)
+          hash=$(jq -r .apk_sha256 inputs/u06-cd-repro.lock.json)
+          printf '%s  %s\n' "$hash" "evidence/package/apk/$name" | sha256sum --check --strict
       - name: Upload package and evidence
+        id: upload
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: u03-package-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error
+  audit:
+    needs: package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_ARTIFACT_ID: ${{ needs.package.outputs.artifact_id }}
+      SOURCE_ARTIFACT_DIGEST: ${{ needs.package.outputs.artifact_digest }}
+    steps:
+      - name: Check out exact build commit
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Download the successful build job artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence work/source work/sdk
+          cp inputs/u06-cd-repro.lock.json evidence/
+          [[ "$SOURCE_ARTIFACT_ID" =~ ^[0-9]+$ ]]
+          [[ "$SOURCE_ARTIFACT_DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          name="u03-package-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$SOURCE_ARTIFACT_ID" > evidence/source-artifact.json
+          jq -e --arg id "$SOURCE_ARTIFACT_ID" --arg name "$name" --arg digest "$SOURCE_ARTIFACT_DIGEST" --arg run "$GITHUB_RUN_ID" --arg commit "$GITHUB_SHA" '.id==($id|tonumber) and .name==$name and .expired==false and .digest==("sha256:"+$digest) and .workflow_run.id==($run|tonumber) and .workflow_run.head_sha==$commit' evidence/source-artifact.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$SOURCE_ARTIFACT_ID/zip" > work/source.zip
+          printf '%s  %s\n' "$SOURCE_ARTIFACT_DIGEST" work/source.zip | sha256sum --check --strict
+          unzip -q work/source.zip -d work/source
+          jq --arg commit "$GITHUB_SHA" --arg run "$GITHUB_RUN_ID" --arg attempt "$GITHUB_RUN_ATTEMPT" --arg id "$SOURCE_ARTIFACT_ID" --arg name "$name" --arg digest "$SOURCE_ARTIFACT_DIGEST" '{commit:$commit,run_id:($run|tonumber),run_attempt:($attempt|tonumber),artifact_id:($id|tonumber),artifact_name:$name,artifact_sha256:$digest,apk_name,apk_sha256,original_elf_sha256,final_elf_sha256,compile_epoch,buildtag}' inputs/u06-cd-repro.lock.json > evidence/source-lock.json
+      - name: Prepare frozen SDK audit tools only
+        shell: bash
+        run: |
+          set -euo pipefail
+          row=$(awk -F'|' '$1 ~ /^openwrt-sdk-/ {print; n++} END {if(n!=1) exit 1}' inputs/u00.lock)
+          IFS='|' read -r name url hash rest <<< "$row"
+          curl --fail --location --proto '=https' --proto-redir '=https' --retry 3 --max-time 600 -o "work/$name" "$url"
+          printf '%s  %s\n' "$hash" "work/$name" | sha256sum --check --strict
+          tar --zstd -xf "work/$name" -C work/sdk --strip-components=1
+          python3 -m py_compile scripts/audit-u04-u05.py
+      - name: U04-U05 full static regression against C/D fingerprints
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/audit-u04-u05.py work/source work/sdk evidence/audit evidence/source-lock.json 2>&1 | tee evidence/u04-u05.log
+      - name: Upload independent regression evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: u04-u05-regression-${{ github.run_id }}-${{ github.run_attempt }}
           path: evidence/
           if-no-files-found: error

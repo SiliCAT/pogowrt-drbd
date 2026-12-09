@@ -36,6 +36,10 @@ CONFIGURE_ARGS += \
 
 CONFIGURE_VARS += PKG_CONFIG=/usr/bin/false
 
+MAKE_VARS += \
+	WANT_DRBD_REPRODUCIBLE_BUILD=1 \
+	SOURCE_DATE_EPOCH="$(PKG_SOURCE_DATE_EPOCH)"
+
 define Build/Compile
 	$(call Build/Compile/Default,tools)
 endef

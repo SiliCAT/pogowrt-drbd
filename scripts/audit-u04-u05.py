@@ -10,8 +10,11 @@ import sys
 
 P = pathlib.Path
 project = P(__file__).resolve().parent.parent
-lock = json.loads((project / "inputs/u03-artifact.lock.json").read_text())
-source, sdk, out = map(lambda p: P(p).resolve(), sys.argv[1:])
+if len(sys.argv) not in (4, 5):
+    raise SystemExit("usage: audit-u04-u05.py SOURCE SDK OUT [LOCK]")
+lock_path = P(sys.argv[4]).resolve() if len(sys.argv) == 5 else project / "inputs/u03-artifact.lock.json"
+lock = json.loads(lock_path.read_text())
+source, sdk, out = map(lambda p: P(p).resolve(), sys.argv[1:4])
 out.mkdir(parents=True, exist_ok=True)
 src = source / "package"
 apk = src / "apk" / lock["apk_name"]
@@ -84,6 +87,11 @@ for path in ["Makefile", "files/drbd.conf", "files/global_common.conf"]:
             (project / "package/drbd-utils" / path).read_bytes(), "recipe " + path)
 for p in (project / "patches").glob("*.patch"):
     require((src / "recipe/patches" / p.name).read_bytes() == p.read_bytes(), "patch " + p.name)
+
+if "compile_epoch" in lock:
+    log = (src / "package-build.log").read_text()
+    epochs = re.findall(r'WANT_DRBD_REPRODUCIBLE_BUILD=1\s+SOURCE_DATE_EPOCH="([0-9]+)"', log)
+    require(bool(epochs) and set(epochs) == {str(lock["compile_epoch"])}, "C/D native compile epoch")
 
 print("STAGE: U04.01 original evidence", flush=True)
 for name, digest in lock["original_elf_sha256"].items():
@@ -177,6 +185,8 @@ require(len(rows) == 2 and dict(rows) == {"/" + p:sha(root / p) for p in configs
 require(b"GNU GENERAL PUBLIC LICENSE" in (root / license_path).read_bytes(), "GPL license present")
 
 print("STAGE: U04.02 final ELF", flush=True)
+if "final_elf_sha256" in lock:
+    require(set(lock["final_elf_sha256"]) == {"/" + p for p in elfs}, "C/D final ELF lock coverage")
 inventory = []
 for path in sorted(expected):
     p = root / path
@@ -186,6 +196,11 @@ for path in sorted(expected):
         run(["file", p], out / (p.name + ".file.txt"))
         s = run([readelf, "-h", "-A", "-l", "-d", p], out / (p.name + ".elf.txt"))
         elf_check(s, p.name + " final")
+        if "final_elf_sha256" in lock:
+            require(sha(p) == lock["final_elf_sha256"]["/" + path], p.name + " C/D final SHA256")
+        if "buildtag" in lock:
+            tags = re.findall(rb"(?:build by [ -~]{1,200}|reproducible build, [ -~]{1,100})", p.read_bytes())
+            require(tags == [lock["buildtag"].encode("ascii")], p.name + " C/D reproducible buildtag")
         print("OBSERVED:", path, p.stat().st_size, "bytes", sha(p))
 (out / "inventory.json").write_text(json.dumps(inventory, indent=2) + "\n")
 sizes = {"apk_bytes":apk.stat().st_size, "adb_installed_size":info.get("installed-size"),

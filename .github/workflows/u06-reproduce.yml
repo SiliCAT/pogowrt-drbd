@@ -1,13 +1,6 @@
 name: U06 - Reproducible build C/D
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - inputs/u04-u05-accepted.lock.json
-      - experiments/u06-cd/recipe.patch
-      - scripts/compare-u06.py
-      - .github/workflows/u06-reproduce.yml
 permissions:
   contents: read
   actions: read
@@ -24,12 +17,12 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Confirm unchanged U03 build inputs and record host
+      - name: Confirm unchanged U03 source inputs and formal C/D recipe
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p evidence
-          git diff --exit-code 6959be6ac1c04c8146ba0d8630ead10dcfd1445e HEAD -- package/drbd-utils patches inputs/u00.lock inputs/u02-patches.lock scripts/build-u03-package.sh
+          git diff --exit-code 6959be6ac1c04c8146ba0d8630ead10dcfd1445e HEAD -- package/drbd-utils/files patches inputs/u00.lock inputs/u02-patches.lock scripts/build-u03-package.sh
           {
             date -u '+%FT%TZ'
             id
@@ -44,14 +37,17 @@ jobs:
             rsync unzip wget patch perl time bzip2
           dpkg-query -W gcc g++ make bison flex curl git file zstd gawk gettext python3 rsync unzip patch libc6 | tee evidence/host-packages.txt
           bash -n scripts/build-u03-package.sh
-      - name: Apply experimental recipe overlay
+      - name: Confirm formal recipe equals the C/D overlay
         shell: bash
         run: |
           set -euo pipefail
-          git apply --check experiments/u06-cd/recipe.patch
+          git apply --reverse --check experiments/u06-cd/recipe.patch
+          git show 65805dfb2ffe899c7cb965e70a57607944479394:package/drbd-utils/Makefile > evidence/recipe-before-cd.txt
+          git diff 65805dfb2ffe899c7cb965e70a57607944479394 HEAD -- package/drbd-utils/Makefile | tee evidence/recipe-experiment.diff
+          git apply --reverse experiments/u06-cd/recipe.patch
+          cmp evidence/recipe-before-cd.txt package/drbd-utils/Makefile
           git apply experiments/u06-cd/recipe.patch
-          git diff -- package/drbd-utils/Makefile | tee evidence/recipe-experiment.diff
-          test "$(git diff --name-only)" = package/drbd-utils/Makefile
+          git diff --exit-code -- package/drbd-utils/Makefile
       - name: Repeat native SDK build with reproducible buildtag
         shell: bash
         run: |
@@ -74,12 +70,6 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
-      - name: Apply same experimental recipe for comparison
-        shell: bash
-        run: |
-          set -euo pipefail
-          git apply --check experiments/u06-cd/recipe.patch
-          git apply experiments/u06-cd/recipe.patch
       - name: Obtain exact candidates and accepted baseline
         shell: bash
         run: |

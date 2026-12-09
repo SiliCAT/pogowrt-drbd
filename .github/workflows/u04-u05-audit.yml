@@ -1,13 +1,7 @@
-name: U04-U05 - Audit frozen APK artifact
+name: U04-U05 - Replay historical r1 audit
 
 on:
   workflow_dispatch:
-  push:
-    branches: [main]
-    paths:
-      - inputs/u03-artifact.lock.json
-      - scripts/audit-u04-u05.py
-      - .github/workflows/u04-u05-audit.yml
 
 permissions:
   contents: read
@@ -20,9 +14,10 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - name: Check out project
+      - name: Check out frozen historical audit revision
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
+          ref: ed14a14326c822c7fb096b0ed144e23e89f524e2
           persist-credentials: false
       - name: Validate frozen source and download exact artifact
         shell: bash

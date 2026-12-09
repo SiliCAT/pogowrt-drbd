@@ -1,0 +1,47 @@
+{
+  "run_id": 48399282424,
+  "run_attempt": 1,
+  "commit": "65805dfb2ffe899c7cb965e70a57607944479394",
+  "artifacts": {
+    "C": {
+      "job_id": 148644195901,
+      "artifact_id": 16333128536,
+      "artifact_sha256": "c49e4505348ce65d080dc70c38e2f12dd0876456f08ecaa174d0442d48a3e603"
+    },
+    "D": {
+      "job_id": 148644196263,
+      "artifact_id": 16332624015,
+      "artifact_sha256": "1ed8f889959c26f5d543744a2aea7a1466a6a2fa3274db219244fbfea16979b7"
+    },
+    "compare": {
+      "job_id": 148645319640,
+      "artifact_id": 16333283205,
+      "artifact_sha256": "b8e707f119080e747e2e557a9c70f46bdd9dd935a4f2bbfd4a0e36d504ebbb52"
+    }
+  },
+  "compile_epoch": 1772496855,
+  "buildtag": "reproducible build, 2026-03-03 00:14:15",
+  "apk_name": "drbd-utils-9.22.0-r1.apk",
+  "apk_sha256": "43a1f225d3be21ac9d326104187ea34da39178ad8d5521195eb778fdbbddaaa9",
+  "original_elf_sha256": {
+    "drbdadm": "e269e2ccd40d263bedff3d56115111a35df277fa16bed5b8b98a989783a07228",
+    "drbdsetup": "9d85cd084424a8a29842fc74efd96caa92f578aec556c69505cf57d7014ac3d8",
+    "drbdmeta": "9af18825da7e412ca28a4e9c23646b66863baec268836e0b0d24aa7f69df0d7b",
+    "drbdadm-84": "0dc66902937076ba88531051772bca3f5bef3758e67769d73f376271f7b5e1bd",
+    "drbdsetup-84": "c49a994ac0bab8fb937d60a0d7164c065aa3574c063f4692ffc9325049b61979"
+  },
+  "final_elf_sha256": {
+    "/sbin/drbdadm": "3ab595c374e87d8a84a199ca7ab7c4cd9bc6dd785ebeb5154cc0aacc836c55ed",
+    "/sbin/drbdsetup": "694a2b066295721071e0f6ba866ef432a72e024824b40ff122566796502b14fb",
+    "/sbin/drbdmeta": "ab2d153a933ff491f574c66412b10fddd98a1217b537ce09208339f14cf85a4b",
+    "/lib/drbd/drbdadm-84": "5a5ff58d3ee009e0cf1451afd834d42c1539ff5081668f4a6ff59fab2a4e0870",
+    "/lib/drbd/drbdsetup-84": "eb43ddf6fd927c257db10b32c2fe6c2929184d64f221a12dfb2f71372e1de0e9"
+  },
+  "repro_result": {
+    "epoch_identical": true,
+    "original_elf_identical": true,
+    "final_payload_identical": true,
+    "adb_identical": true,
+    "apk_identical": true
+  }
+}

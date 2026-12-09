@@ -1,6 +1,6 @@
 # U06 — 可重复构建专项研究
 
-日期：2026-12-09。状态：U06.01 源码初审完成；U06.02/03 A/B 原生基线实验已完成；U06.04 主要非确定性来源已定位；U06.05 C/D 实验待 CI。U04/U05 已正式收尾。
+日期：2026-12-09。状态：U06.01 源码初审完成；U06.02/03 A/B 原生基线实验已完成；U06.04 主要非确定性来源已定位；U06.05 C/D 实验 PASS；U06.06 正式配方收敛完成；U06.07 U03–U05 闭环回归待 CI。U04/U05 已正式收尾。
 
 ## 01 已核实的非确定性机制
 
@@ -45,3 +45,29 @@ A↔B、基线↔A、基线↔B 均原始 ELF 5/5 不同、最终 ELF 5/5 不同
 此次将上述四行增量保存为 experiments/u06-cd/recipe.patch，仅在 C/D 两个独立 CI checkout 中 git apply，compare checkout 同样应用以便校验实际 recipe；该文件是临时配方实验 overlay，并非 DRBD 源码兼容补丁，也不复制到 SDK 源码 patches。正式 package/drbd-utils/Makefile、PKG_RELEASE、U03 build script、源码补丁和历史验收锁保持不变，避免额外 U03 构建及未经验证替换候选包。A/B workflow 历史可从固定 commit 恢复，当前 U06 workflow 改为 C/D。
 
 沿用 native PKG_SOURCE_DATE_EPOCH，暂不新增 version.date 或硬编码时间。编译日志中抓取实际注入的非空 epoch，并验证五个最终 ELF 的 buildtag 都精确等于该 epoch 对应 UTC 文本；C/D epoch、原始 ELF、11 文件、ADB、APK 分别报告是否一致。不同结果仍是有效实验，缺失变量或错误 buildtag 为实验设置错误。保留已验收历史基线并继续三组对照。若 C/D 成功，再提议将已验证增量正式纳入配方、处理发行版本及重新 U04/U05 静态验收；本轮不改变正式交付物。若 epoch 不同则再研究 native version.date；若原始 ELF 或 APK 不同则按差异定位。不执行目标程序。
+
+## C/D 正式归档（2026-12-09）
+
+[Run #2](https://github.com/SiliCAT/pogowrt-drbd/actions/runs/48399282424)，commit 65805dfb2ffe899c7cb965e70a57607944479394，C、D、compare 三 Job success。完整日志分别 1739、1761、321 行；两构建各 28 文件，比对 35 文件。所有证据 ID、ZIP SHA256、APK SHA256、五个原始/最终 ELF SHA256、epoch 与五项 result 冻结于 [inputs/u06-cd-repro.lock.json](../inputs/u06-cd-repro.lock.json)。
+
+| 项目 | C | D |
+|---|---|---|
+| job | 148644195901 | 148644196263 |
+| artifact | [16333128536](https://github.com/SiliCAT/pogowrt-drbd/actions/runs/48399282424/artifacts/16333128536) | [16332624015](https://github.com/SiliCAT/pogowrt-drbd/actions/runs/48399282424/artifacts/16332624015) |
+| 主机名 | ip-10-0-134-14 | runnervmdxvd2 |
+| 宿主 kernel | 7.0.0-1018-aws | 7.0.0-1020-azure |
+| work | /tmp/tmp.l6ugNQ33ZO | /tmp/tmp.u4Bucj6Y6H |
+| compile | 10.19s | 13.06s |
+| C warning | 13 | 13 |
+
+Runner image 20261129.29.1、16 项宿主包、SDK .config 相同，外层两变量未主动设置；实际 compile 命令显式 WANT_DRBD_REPRODUCIBLE_BUILD=1 SOURCE_DATE_EPOCH="1772496855"。五最终 ELF 全部为 reproducible build, 2026-03-03 00:14:15。该时间精确等于 OpenWrt [f919e789](https://github.com/openwrt/openwrt/commit/f919e7899d0b6b0edbdc8fdef02b79737b123f6c) committer date（author date 2026-02-25 23:02:11 UTC），未确定 SDK 内实际命中哪个取值分支；不新增 version.date。
+
+C/D 五项结果全 true：epoch、五原始 ELF、11 payload、ADB 全字段及完整 APK 完全一致（SHA256）。与历史 r1 对比，五 ELF 不同、六非 ELF 相同，ADB 仅五文件 hash 与包标识不同。不同 Evidence ZIP 是正常现象。Compare [artifact 16333283205](https://github.com/SiliCAT/pogowrt-drbd/actions/runs/48399282424/artifacts/16333283205) 677394 bytes，35 文件。CI 已实际校验、解包，审核者依据完整日志及 API 元数据，未另行下载解包。U06.05 PASS；仅对固定 SDK 及当前实验环境得出结论，不外推未来自建工具链。
+
+## U06.06–07 正式配方收敛与闭环回归
+
+将实验增量四行原样纳入正式 package/drbd-utils/Makefile，保留 PKG_RELEASE=1（历史 r1 仅内部候选、未发布，便于证明正式构建与 C/D 指纹一致；未来正式发布后按版本递增原则处理）。不改原源码、两补丁、原 U03 构建脚本或持久化合同。历史两个验收锁不覆盖，C/D 锁为新回归的期望指纹而非正式准入记录。
+
+U03 push 工作流由 package -> audit 两独立 job 构成：一次正式原生构建，必须匹配固定 C/D APK SHA256；成功后使用上传步骤的 artifact ID/digest、当前 run/attempt/commit 精确绑定，校验 API 元数据及实际 ZIP SHA256，生成 evidence/source-lock.json（来源为本轮，不修改仓库锁）。audit 仅下载冻结 SDK 宿主工具；原审核器接受可选锁路径，保留 U04/U05 全部原合同，额外校验编译 epoch、五原始及最终 ELF 指纹与五 buildtag。任一不符即失败，不能以观察实验的绿灯代替准入。独立上传回归 Evidence。既有 U04/U05 工作流改为手动历史重放，checkout 固定 ed14a14（旧配方与旧锁一致），不因新审核器自动重跑旧包；U06 双构建工作流改手动，验证正式 recipe 与 C/D 增量完全一致，不再重复叠加。实验 patch 保留为历史设计及验证依据，不进源码补丁目录。
+
+U06.07 尚待本轮回归日志；只有正式 package 与 audit 都通过，才冻结新版正式候选并收尾 U06。当前 SHA gate 只针对冻结基线，未来输入或配方变更需显式重新研究并更新期望合同；不自动接受新 hash。U07/U08 未启动，不执行安装或 ARM 程序。
