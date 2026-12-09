@@ -76,24 +76,36 @@ cp -a "$pkg" "$evidence/recipe"
 cd "$sdkroot"
 # Use the SDK's own toolchain and base libc metadata; no external feed updates.
 touch .config
-sed -i '/^CONFIG_PACKAGE_drbd-utils=/d; /^# CONFIG_PACKAGE_drbd-utils is not set$/d; /^CONFIG_ALL_NONSHARED=/d; /^CONFIG_ALL_KMODS=/d; /^CONFIG_ALL=/d' .config
-printf '\n# CONFIG_ALL_NONSHARED is not set\n# CONFIG_ALL_KMODS is not set\n# CONFIG_ALL is not set\nCONFIG_PACKAGE_drbd-utils=m\n' >> .config
+# Retain the build tree until ELF and configure evidence has been collected.
+sed -i '/^CONFIG_PACKAGE_drbd-utils=/d; /^# CONFIG_PACKAGE_drbd-utils is not set$/d; /^CONFIG_ALL_NONSHARED=/d; /^CONFIG_ALL_KMODS=/d; /^CONFIG_ALL=/d; /^CONFIG_AUTOREMOVE=/d; /^# CONFIG_AUTOREMOVE is not set$/d' .config
+printf '\n# CONFIG_ALL_NONSHARED is not set\n# CONFIG_ALL_KMODS is not set\n# CONFIG_ALL is not set\n# CONFIG_AUTOREMOVE is not set\nCONFIG_PACKAGE_drbd-utils=m\n' >> .config
 stage=sdk-config
 make -j1 defconfig V=s 2>&1 | tee "$evidence/defconfig.log"
 grep -Fx 'CONFIG_PACKAGE_drbd-utils=m' .config
+grep -Fx '# CONFIG_AUTOREMOVE is not set' .config
 stage=package-compile
 make -j1 package/drbd-utils/compile V=s 2>&1 | tee "$evidence/package-build.log"
-stage=outputs
+stage=apk-output
 mapfile -d '' packages < <(find bin -type f -name 'drbd-utils-*.apk' -print0)
+printf 'APK candidates: %s\n' "${#packages[@]}"
+printf '  %s\n' "${packages[@]}"
 [[ ${#packages[@]} -eq 1 && -s ${packages[0]} ]]
 mkdir -p "$evidence/apk"
 cp "${packages[0]}" "$evidence/apk/"
+(cd "$evidence/apk" && sha256sum -- *.apk) | tee "$evidence/apk-sha256sums.txt"
+stage=source-output
 mapfile -d '' sources < <(find build_dir -type d -name drbd-utils-9.22.0 -print0)
+printf 'Source directory candidates: %s\n' "${#sources[@]}"
+printf '  %s\n' "${sources[@]}"
 [[ ${#sources[@]} -eq 1 ]]
 src="${sources[0]}"
 readelf="$sdkroot/staging_dir/toolchain-arm_xscale_gcc-14.3.0_musl_eabi/bin/arm-openwrt-linux-muslgnueabi-readelf"
+stage=readelf-tool
+printf 'readelf: %s\n' "$readelf"
 [[ -x $readelf ]]
 for name in user/v9/drbdadm user/v9/drbdsetup user/v9/drbdmeta user/v84/drbdadm-84 user/v84/drbdsetup-84; do
+    stage="elf-${name##*/}"
+    printf 'Collecting ELF evidence: %s\n' "$src/$name"
     [[ -s $src/$name && -x $src/$name ]]
     (
         file "$src/$name"
@@ -101,6 +113,5 @@ for name in user/v9/drbdadm user/v9/drbdsetup user/v9/drbdmeta user/v84/drbdadm-
         "$readelf" -h -A -l -d "$src/$name"
     ) | tee "$evidence/${name##*/}.elf.txt"
 done
-(cd "$evidence/apk" && sha256sum -- *.apk) | tee "$evidence/apk-sha256sums.txt"
 stage=complete
 printf 'Native SDK package build finished; U03/U04/U05 audit still required.\n'
