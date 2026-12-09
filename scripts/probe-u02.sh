@@ -1,11 +1,16 @@
 #!/usr/bin/env bash
-# U02.01-03: U01 baseline plus exactly one verified upstream patch; never install.
+# U02.01-03: controlled single/double upstream patch probes; never install.
 set -euo pipefail
 export LC_ALL=C TZ=UTC
 umask 022
 project=$(cd -- "$(dirname -- "$0")/.." && pwd)
-if [[ $# -ne 1 ]]; then
-    echo "Usage: bash scripts/probe-u02.sh EVIDENCE_DIR" >&2
+if [[ $# -lt 1 || $# -gt 2 ]]; then
+    echo "Usage: bash scripts/probe-u02.sh EVIDENCE_DIR [single|double]" >&2
+    exit 2
+fi
+variant=${2:-single}
+if [[ $variant != single && $variant != double ]]; then
+    echo "Unknown experiment variant: $variant" >&2
     exit 2
 fi
 mkdir -p -- "$1"
@@ -46,6 +51,7 @@ finish() {
     exit "$rc"
 }
 trap finish EXIT
+printf 'variant=%s\n' "$variant" | tee "$evidence/variant.txt"
 cp "$project/inputs/u00.lock" "$evidence/"
 git -C "$project" rev-parse HEAD > "$evidence/project-commit.txt"
 cd "$work"
@@ -166,6 +172,71 @@ stage=patch-apply
     [[ $rc -eq 1 ]]
 ) 2>&1 | tee "$evidence/patch-apply.log"
 
+if [[ $variant == double ]]; then
+    stage=offt-smoke
+    cat > "$work/offt-smoke.c" <<'EOF'
+#define _GNU_SOURCE
+#define _XOPEN_SOURCE 600
+#define _FILE_OFFSET_BITS 64
+#include <sys/types.h>
+#include <stdint.h>
+#include <inttypes.h>
+#include <stdio.h>
+_Static_assert(sizeof(off_t) == 8, "64-bit off_t is required");
+_Static_assert((off_t)-1 < 0, "signed off_t is required");
+_Static_assert(_Generic((off_t)0, int64_t: 1, default: 0),
+               "off_t must match int64_t for SCNd64");
+int check_format(FILE *file)
+{
+    off_t val;
+    return fscanf(file, "%" SCNd64, &val);
+}
+EOF
+    (
+        set -x
+        "$CC" $CFLAGS -Werror=format -c "$work/offt-smoke.c" -o "$work/offt-smoke.o"
+        file "$work/offt-smoke.o"
+        printf 'PASS: signed 64-bit off_t and SCNd64 type compatibility\n'
+    ) 2>&1 | tee "$evidence/offt-smoke.log"
+    cp "$work/offt-smoke.c" "$evidence/"
+    stage=patch-002-verify
+    patch_rel=patches/002-replace-off64_t-with-off_t.patch
+    patch_file="$project/$patch_rel"
+    cp "$project/inputs/u02-patches.lock" "$evidence/"
+    row=$(awk -F'|' -v name="$patch_rel" '$1==name {print; n++} END {if(n!=1) exit 1}' "$project/inputs/u02-patches.lock")
+    IFS='|' read -r name upstream sha256 blob <<< "$row"
+    [[ $upstream =~ ^[a-f0-9]{40}$ && $sha256 =~ ^[a-f0-9]{64}$ && $blob =~ ^[a-f0-9]{40}$ ]]
+    (
+        cd "$project"
+        printf 'Upstream commit: %s\n' "$upstream"
+        printf '%s  %s\n' "$sha256" "$patch_rel" | sha256sum --check --strict
+        actual=$(git hash-object --no-filters "$patch_file")
+        printf '%s  %s\n' "$actual" "$patch_rel"
+        [[ $actual == "$blob" ]]
+        sha256sum "$patch_file"
+    ) 2>&1 | tee "$evidence/patch-002-verification.log"
+    cp "$patch_file" "$evidence/"
+    stage=patch-002-apply
+    (
+        cd "$src"
+        set -x
+        stats=$(git apply --numstat "$patch_file")
+        printf '%s\n' "$stats"
+        [[ $stats == $'5\t5\tuser/v9/drbdadm_main.c' ]]
+        sha256sum user/v9/drbdadm_main.c
+        cp user/v9/drbdadm_main.c "$work/drbdadm_main.c.before"
+        git apply --check --verbose "$patch_file"
+        git apply --verbose "$patch_file"
+        git apply --reverse --check --verbose "$patch_file"
+        sha256sum user/v9/drbdadm_main.c
+        rc=0
+        diff -u --label a/user/v9/drbdadm_main.c --label b/user/v9/drbdadm_main.c \
+            "$work/drbdadm_main.c.before" user/v9/drbdadm_main.c \
+            > "$evidence/applied-source-002.diff" || rc=$?
+        [[ $rc -eq 1 ]]
+    ) 2>&1 | tee "$evidence/patch-002-apply.log"
+fi
+
 stage=configure
 cd "$src"
 args=(
@@ -183,7 +254,7 @@ printf '\n' >> "$evidence/configure-command.txt"
 stage=make-tools
 # Upstream target preserves shared -> v9 -> scripts -> v84 order.
 # Serial make keeps the first compiler failure and its context readable.
-# Only the verified GLOB_MAGCHAR patch above; no install, no test, no target execution.
+# Only the verified patches for the selected variant; no install, test, or target execution.
 make -j1 tools 2>&1 | tee "$evidence/make.log"
 
 stage=outputs
@@ -191,4 +262,4 @@ for name in user/v9/drbdadm user/v9/drbdsetup user/v9/drbdmeta user/v84/drbdadm-
     [[ -s $name && -x $name ]]
 done
 stage=complete
-printf 'Single-patch tools build completed; U02.03 audit, U04 and U07 are still pending.\n'
+printf '%s-patch tools build completed; U02.03 audit, U04 and U07 are still pending.\n' "$variant"

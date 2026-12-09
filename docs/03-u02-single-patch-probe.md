@@ -1,6 +1,6 @@
 # U02.01–U02.03 — 单补丁兼容性探测
 
-日期：2026-12-09。状态：U01 已收尾；U02.01–02 实验机制已提交，实际应用/构建和 U02.03 审核待 CI。
+日期：2026-12-09。状态：U02.01 PASS；U02.02 单补丁实验完成（原错误消除，完整构建 FAIL）；U02.03 继续双补丁实验，待 CI 审核。
 
 ## 目标及变量控制
 
@@ -35,3 +35,24 @@ GitHub Actions：U02 - Probe single musl patch；手动触发或 main 上对应�
     bash scripts/probe-u02.sh "$(mktemp -d /tmp/pogowrt-u02-evidence.XXXXXX)"
 
 Artifact 在成功/失败均上传，除 U01 原有证据外增加 patch-verification.log、patch-apply.log、原补丁文件、applied-source.diff。未执行 make install、权限修订、APK 封装、目标程序或内核操作。
+
+## B 组实测审核（2026-12-09）
+
+- [Run #1](https://github.com/SiliCAT/pogowrt-drbd/actions/runs/48380255119)，commit 995bda2：脚本语法错误，未执行 DRBD 探测，排除为无效实验。
+- [Run #2](https://github.com/SiliCAT/pogowrt-drbd/actions/runs/48380344277)，commit [00ea60a](https://github.com/SiliCAT/pogowrt-drbd/commit/00ea60aed22d1506366f15ebd1615da9bb4d0791)：有效 B 组，stage=make-tools，exit_code=2。
+- [Artifact](https://github.com/SiliCAT/pogowrt-drbd/actions/runs/48380344277/artifacts/16324500793)：25 文件，45300 bytes，SHA256 ece3dff8d6b90dd3dcdb622d7750eb7ff30820adde98cdeb8a5efa3a7ed971ec。依据完整 Job 日志和 Artifact 元数据；未独立解包。
+- 九项宿主包实际版本、runner 镜像、源码/SDK 摘要与 U01 一致；smoke、configure、shared、scanner、parser、postparse 均通过。001 三个 hunk 均为 -19 行偏移，精确上下文应用及反向检查通过。
+- U01 gl_flags/GLOB_MAGCHAR 错误消失。新的首个阻塞为 user/v9/drbdadm_main.c:1267/1271/1292/1293/1294 的 off64_t 未定义；SCNd64 格式警告为伴随诊断，待 C 组复核。后续 v9、v84 未到达。
+- Alpine 参考 musl 1.2.3 与官方 SDK 源码基线 musl 1.2.5 存在版本差异；源码已定义 _FILE_OFFSET_BITS=64。LINBIT 上游 [3fe463bd](https://github.com/LINBIT/drbd-utils/commit/3fe463bd165e2839cf3e261675c92477f8e60b37) 提供对应五处 off64_t → off_t 修订，见下文 C 组。不是 ARMv5 或 GCC 指令架构问题。
+
+## U02.03 — C 组：增加且仅增加第二份上游补丁
+
+B 组可通过原 commit 00ea60a 重现；当前脚本仍支持 single（默认本地参数），CI 手动选择 single。自动 push 和手动默认选 double。复用同一脚本和 workflow，避免复制构建代码与实验漂移。
+
+002 [replace-off64_t-with-off_t](../patches/002-replace-off64_t-with-off_t.patch) 源自 LINBIT commit `3fe463bd165e2839cf3e261675c92477f8e60b37`（Khem Raj，2022-12-22），仅 user/v9/drbdadm_main.c +5/-5。GitHub connector 不支持直接下载 commit .patch，因此使用固定 commit API 的完整 unified diff hunk，保留作者、日期、提交消息和 Signed-off-by，以标准 patch header 封装。不是声称 GitHub .patch 下载字节相同；实际 hunks 未改动。本地计算冻结 SHA256/Git blob，见 [inputs/u02-patches.lock](../inputs/u02-patches.lock)，不改 U00 锁。
+
+C 组在原有 001 应用后，增加独立 off_t 编译期控制检查：按原文件相同 feature macros 确认 signed 64-bit off_t、与 int64_t 兼容、SCNd64 格式通过 -Werror=format（仅用于独立 probe，不改 DRBD 编译参数）。只编译对象，不运行目标。再校验 002 SHA256/Git blob、限定 +5/-5 单文件、严格正向/反向应用、记录前后 SHA256 及实际 diff；之后完全复用原 configure 和 make -j1 tools。若失败即停，记录新阻塞；若五个目标均生成，再审核 U02.03。
+
+    bash scripts/probe-u02.sh "$(mktemp -d /tmp/pogowrt-u02c-evidence.XXXXXX)" double
+
+新增证据 variant.txt、offt-smoke.c/log、u02-patches.lock、002 原文、patch-002-verification.log、patch-002-apply.log、applied-source-002.diff。U02.04 权限修订、U02.05 封装、U03/U04/U07 均不在本次范围。

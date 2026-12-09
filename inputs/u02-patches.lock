@@ -1,0 +1,2 @@
+# path|upstream_commit|sha256|git_blob_sha1
+patches/002-replace-off64_t-with-off_t.patch|3fe463bd165e2839cf3e261675c92477f8e60b37|37bc1322c282583bb5f3f9e00d995099e5494a5fe2dc2284f6b4a8d368d01eef|39ad344891d39612247ae5980d20c7db6bb76516

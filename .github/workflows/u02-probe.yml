@@ -1,13 +1,22 @@
-name: U02 - Probe single musl patch
+name: U02 - Probe musl compatibility patches
 
 on:
   workflow_dispatch:
+    inputs:
+      variant:
+        description: "Experiment: single (B) or double (C)"
+        type: choice
+        options: [single, double]
+        default: double
+        required: true
   push:
     branches: [main]
     paths:
       - inputs/u00.lock
+      - inputs/u02-patches.lock
       - scripts/probe-u02.sh
       - patches/001-drop_use_of_GLOB_MAGCHAR.patch
+      - patches/002-replace-off64_t-with-off_t.patch
       - .github/workflows/u02-probe.yml
 
 permissions:
@@ -17,6 +26,8 @@ jobs:
   probe:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      U02_VARIANT: ${{ inputs.variant || 'double' }}
     steps:
       - name: Check out project
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -33,16 +44,16 @@ jobs:
           dpkg-query -W gcc make bison flex curl git file zstd libc6 \
             | tee evidence/host-packages.txt
           bash -n scripts/probe-u02.sh
-      - name: Probe release with one verified musl patch
+      - name: Probe selected compatibility patch set
         shell: bash
         run: |
           set -euo pipefail
           mkdir -p evidence
-          bash scripts/probe-u02.sh evidence/probe 2>&1 | tee evidence/u02.log
+          bash scripts/probe-u02.sh evidence/probe "$U02_VARIANT" 2>&1 | tee evidence/u02.log
       - name: Upload U02 evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: u02-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          name: u02-evidence-${{ env.U02_VARIANT }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: evidence/
           if-no-files-found: error
