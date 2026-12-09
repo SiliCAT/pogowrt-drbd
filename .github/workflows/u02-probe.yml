@@ -1,0 +1,48 @@
+name: U02 - Probe single musl patch
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - inputs/u00.lock
+      - scripts/probe-u02.sh
+      - patches/001-drop_use_of_GLOB_MAGCHAR.patch
+      - .github/workflows/u02-probe.yml
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out project
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install and record native build tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bison flex ca-certificates curl git file zstd
+          dpkg-query -W gcc make bison flex curl git file zstd libc6 \
+            | tee evidence/host-packages.txt
+          bash -n scripts/probe-u02.sh
+      - name: Probe release with one verified musl patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          bash scripts/probe-u02.sh evidence/probe 2>&1 | tee evidence/u02.log
+      - name: Upload U02 evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: u02-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error
