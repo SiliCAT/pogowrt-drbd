@@ -1,6 +1,6 @@
 # U02.05 前置评估 — DRBD 状态目录持久化
 
-日期：2026-12-09。状态：方案比较，未选定实施方案；不修改源码、configure、挂载、OpenWrt 配方或目标系统。
+日期：2026-12-09。状态：**已冻结部署层职责；不阻塞软件包工程。** 具体 bind mount/symlink 尚待部署专项验证。
 
 ## 源码事实
 
@@ -26,3 +26,9 @@ B：将 DRBD_LIB_DIR 单独改为独立持久路径，例如 /etc/drbd-state 或
 1. 只读确认 /var、/tmp、/var/lib、候选持久路径的 readlink、findmnt、df、实际文件系统与重启行为，判断是否存在启动循环依赖。
 2. 非生产环境验证挂载点创建、正确来源、权限、可写、重启后状态文件保持，故意缺失介质时拒绝有状态的 DRBD 操作；仅测试哨兵文件，不碰生产 DRBD 元数据。
 3. 再在 U07/U08 及后续存储集成验证真实 .lkbd 的生成/读取和恢复、运行时注册及锁不跨重启；独立验证 U05 APK payload/ownership，不将持久数据打入包。
+
+## 实机调查与决策（2026-12-09）
+
+PogoWrt 实机：/var -> tmp，/var/lib -> /tmp/lib（调查时目录未创建），/var/run -> /tmp/run，/var/lock -> /tmp/lock；/tmp 为 tmpfs 57.9 MiB。/ 为 overlay，/overlay 为 /dev/dm-4 XFS rw，272.0 MiB、可用 245.2 MiB；/boot 为只读 vfat，/rom 为 squashfs。fstab 当时仅 local_swap。此为用户提供的实机只读输出，不等同于跨重启验证。
+
+冻结：--localstatedir=/var；不引入额外路径补丁；持久状态映射由 PogoWrt 部署层管理；优先候选持久根目录 /srv/drbd-state，bind mount 与符号链接暂不决选；先确认 dm-4 不依赖 DRBD 并验证重启持久性，失败即拒绝有状态操作。APK 不携带 /var/lib/drbd 或节点状态，不创建挂载/启动业务。U02.05.03 的软件包路径合同已确定，实际持久化验收移出构建关键路径，部署阶段仍是有状态操作的前置门槛。
