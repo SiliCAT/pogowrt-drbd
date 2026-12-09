@@ -1,6 +1,6 @@
 # U06 — 可重复构建专项研究
 
-日期：2026-12-09。状态：U06.01 源码初审完成；U06.02/03 A/B 原生基线实验待 CI。U04/U05 已正式收尾。
+日期：2026-12-09。状态：U06.01 源码初审完成；U06.02/03 A/B 原生基线实验已完成；U06.04 主要非确定性来源已定位；U06.05 C/D 实验待 CI。U04/U05 已正式收尾。
 
 ## 01 已核实的非确定性机制
 
@@ -19,3 +19,29 @@
 ## 04 后续条件实验（未实施）
 
 先根据 A/B 证据决定是否只在 recipe 编译环境设置 WANT_DRBD_REPRODUCIBLE_BUILD=1 与明确的固定 SOURCE_DATE_EPOCH（单独控制变量、核实 SDK epoch 选择与传递、必要时 package version.date），再次两个独立干净构建。优先使用上游已有机制；不为消除差异盲目修改源码。若 ELF 内容仍异，检查编译路径、生成代码、build-id、宿主工具版本；若仅 ADB 元数据不同，检查 mtime、build-time/identity、压缩和签名。任何实质性配方改变需重新做 U04/U05 静态准入。U07/U08 未启动。
+
+## A/B 正式归档（2026-12-09）
+
+[Run #1](https://github.com/SiliCAT/pogowrt-drbd/actions/runs/48397789778)，commit 8174ddc8c55b76f12b6c599fd8a1f4baa91d5108，三个 Job 均 success。A job 148638862684，B job 148638863160，compare job 148640115736。完整日志共 1721/1741/314 行；Artifact API 元数据已核对，审核者未另外独立解包 ZIP。
+
+| 证据 | Artifact ID | ZIP SHA256 |
+|---|---|---|
+| A | [16332747009](https://github.com/SiliCAT/pogowrt-drbd/actions/runs/48397789778/artifacts/16332747009) | 00feb72975a5652ae9abf65ef52c57a5248a9042806cb05d377d2a9820c801fd |
+| B | [16330997742](https://github.com/SiliCAT/pogowrt-drbd/actions/runs/48397789778/artifacts/16330997742) | c622c3d677094f3a6d1aae92f20f5a54d285b7b70b57471c049d8f942d776fe4 |
+| Compare | [16333131809](https://github.com/SiliCAT/pogowrt-drbd/actions/runs/48397789778/artifacts/16333131809) | a2efa6a9860bfe8254edd7a2674d3c0826767d62dcd3a6bc8c74c9ddb5f02e0a |
+
+A APK SHA256 a7c62ea20a24e5f0c1223e1ec45de97a19b62b21fcc1fa198cf342206c579b8c；B APK SHA256 afdcbbd4c06510be826f50422cdbf9eee5bb85b306c52a849ae61bb08c7ad31f。A/B 两次原生 compile 14.52/14.56 秒。Runner image 20261129.29.1、16 项记录宿主包、SDK .config 相同；两个 job 主机名均 runnervmdxvd2，用户 runner，外层两个环境变量均未设置。各自五最终 ELF 含 build by runner@runnervmdxvd2, 2026-12-09 20:28:09（A）及 20:28:34（B），相差25秒。独立 job 不代表已经验证不同主机名。
+
+A↔B、基线↔A、基线↔B 均原始 ELF 5/5 不同、最终 ELF 5/5 不同、非 ELF 6/6 相同；ADB 恰好六字段不同（五 ELF hash 与 /info/hashes），其余可观察字段、mtime、ACL、大小、依赖、scripts 一致；APK 均不同。apk-tools mkpkg 的 unique id 由 ADB 内容 SHA256 计算（取对应长度），故包标识随 ELF hash 变化是正常结果。buildtag 为主要嫌疑，未逐字节证明唯一差异来源。基线实验 PASS，字节级复现尚未达标；不改封装层。
+
+## U06.05 — C/D 原生可重复模式实验
+
+采用 [OpenWrt Build/Compile/Default](https://github.com/openwrt/openwrt/blob/f919e7899d0b6b0edbdc8fdef02b79737b123f6c/include/package-defaults.mk#L127-L148) 的 MAKE_VARS 标准接口，仅追加：
+
+    MAKE_VARS += \
+        WANT_DRBD_REPRODUCIBLE_BUILD=1 \
+        SOURCE_DATE_EPOCH="$(PKG_SOURCE_DATE_EPOCH)"
+
+此次将上述四行增量保存为 experiments/u06-cd/recipe.patch，仅在 C/D 两个独立 CI checkout 中 git apply，compare checkout 同样应用以便校验实际 recipe；该文件是临时配方实验 overlay，并非 DRBD 源码兼容补丁，也不复制到 SDK 源码 patches。正式 package/drbd-utils/Makefile、PKG_RELEASE、U03 build script、源码补丁和历史验收锁保持不变，避免额外 U03 构建及未经验证替换候选包。A/B workflow 历史可从固定 commit 恢复，当前 U06 workflow 改为 C/D。
+
+沿用 native PKG_SOURCE_DATE_EPOCH，暂不新增 version.date 或硬编码时间。编译日志中抓取实际注入的非空 epoch，并验证五个最终 ELF 的 buildtag 都精确等于该 epoch 对应 UTC 文本；C/D epoch、原始 ELF、11 文件、ADB、APK 分别报告是否一致。不同结果仍是有效实验，缺失变量或错误 buildtag 为实验设置错误。保留已验收历史基线并继续三组对照。若 C/D 成功，再提议将已验证增量正式纳入配方、处理发行版本及重新 U04/U05 静态验收；本轮不改变正式交付物。若 epoch 不同则再研究 native version.date；若原始 ELF 或 APK 不同则按差异定位。不执行目标程序。

@@ -1,10 +1,11 @@
-name: U06 - Native reproducibility baseline
+name: U06 - Reproducible build C/D
 on:
   workflow_dispatch:
   push:
     branches: [main]
     paths:
       - inputs/u04-u05-accepted.lock.json
+      - experiments/u06-cd/recipe.patch
       - scripts/compare-u06.py
       - .github/workflows/u06-reproduce.yml
 permissions:
@@ -15,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        case: [A, B]
+        case: [C, D]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -43,7 +44,15 @@ jobs:
             rsync unzip wget patch perl time bzip2
           dpkg-query -W gcc g++ make bison flex curl git file zstd gawk gettext python3 rsync unzip patch libc6 | tee evidence/host-packages.txt
           bash -n scripts/build-u03-package.sh
-      - name: Repeat unchanged native SDK build
+      - name: Apply experimental recipe overlay
+        shell: bash
+        run: |
+          set -euo pipefail
+          git apply --check experiments/u06-cd/recipe.patch
+          git apply experiments/u06-cd/recipe.patch
+          git diff -- package/drbd-utils/Makefile | tee evidence/recipe-experiment.diff
+          test "$(git diff --name-only)" = package/drbd-utils/Makefile
+      - name: Repeat native SDK build with reproducible buildtag
         shell: bash
         run: |
           set -euo pipefail
@@ -65,13 +74,19 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+      - name: Apply same experimental recipe for comparison
+        shell: bash
+        run: |
+          set -euo pipefail
+          git apply --check experiments/u06-cd/recipe.patch
+          git apply experiments/u06-cd/recipe.patch
       - name: Obtain exact candidates and accepted baseline
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p evidence work/sdk work/A work/B work/baseline
+          mkdir -p evidence work/sdk work/C work/D work/baseline
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" > evidence/current-artifacts.json
-          for case in A B; do
+          for case in C D; do
             name="u06-$case-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
             jq -e --arg name "$name" '[.artifacts[] | select(.name==$name and .expired==false)] | if length==1 then .[0] else error("artifact count") end' evidence/current-artifacts.json > "evidence/$case-artifact.json"
             id=$(jq -r .id "evidence/$case-artifact.json")
@@ -101,7 +116,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 scripts/compare-u06.py work work/sdk evidence/comparison 2>&1 | tee evidence/u06.log
+          python3 scripts/compare-u06.py work work/sdk evidence/comparison C D 2>&1 | tee evidence/u06.log
       - name: Archive comparison evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
