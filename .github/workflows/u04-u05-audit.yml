@@ -1,0 +1,63 @@
+name: U04-U05 - Audit frozen APK artifact
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - inputs/u03-artifact.lock.json
+      - scripts/audit-u04-u05.py
+      - .github/workflows/u04-u05-audit.yml
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Check out project
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Validate frozen source and download exact artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence work/source work/sdk
+          cp inputs/u03-artifact.lock.json evidence/
+          run_id=$(jq -r .run_id inputs/u03-artifact.lock.json)
+          artifact_id=$(jq -r .artifact_id inputs/u03-artifact.lock.json)
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id" > evidence/source-run.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id" > evidence/source-artifact.json
+          jq -e --slurpfile lock inputs/u03-artifact.lock.json '.head_sha == $lock[0].commit and .run_attempt == $lock[0].run_attempt and .conclusion == "success"' evidence/source-run.json
+          jq -e --slurpfile lock inputs/u03-artifact.lock.json '.id == $lock[0].artifact_id and .name == $lock[0].artifact_name and .expired == false and .digest == ("sha256:" + $lock[0].artifact_sha256) and .workflow_run.id == $lock[0].run_id and .workflow_run.head_sha == $lock[0].commit' evidence/source-artifact.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip" > work/source.zip
+          printf '%s  %s\n' "$(jq -r .artifact_sha256 inputs/u03-artifact.lock.json)" work/source.zip | sha256sum --check --strict
+          unzip -q work/source.zip -d work/source
+      - name: Prepare frozen SDK audit tools only
+        shell: bash
+        run: |
+          set -euo pipefail
+          row=$(awk -F'|' '$1 ~ /^openwrt-sdk-/ {print; n++} END {if(n!=1) exit 1}' inputs/u00.lock)
+          IFS='|' read -r name url hash rest <<< "$row"
+          curl --fail --location --proto '=https' --proto-redir '=https' --retry 3 --max-time 600 -o "work/$name" "$url"
+          printf '%s  %s\n' "$hash" "work/$name" | sha256sum --check --strict
+          tar --zstd -xf "work/$name" -C work/sdk --strip-components=1
+          python3 -m py_compile scripts/audit-u04-u05.py
+      - name: Audit original evidence and final APK without installation
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/audit-u04-u05.py work/source work/sdk evidence/audit 2>&1 | tee evidence/u04-u05.log
+      - name: Upload audit evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: u04-u05-audit-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error

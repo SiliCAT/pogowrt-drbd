@@ -1,0 +1,18 @@
+{
+  "run_id": 48393674134,
+  "run_attempt": 1,
+  "job_id": 148624094677,
+  "commit": "6959be6ac1c04c8146ba0d8630ead10dcfd1445e",
+  "artifact_id": 16328454481,
+  "artifact_name": "u03-package-48393674134-1",
+  "artifact_sha256": "3465db597ef493f2666891c87d0d9efa47e033f8bacd31b33c6610e05b8dc81a",
+  "apk_name": "drbd-utils-9.22.0-r1.apk",
+  "apk_sha256": "7191edd3ecd0ead3093bd5a28c76fef455d0a52458020f183a64aceb83d5fdf6",
+  "original_elf_sha256": {
+    "drbdadm": "e04cc132907844d9f50fb67743a3326741ead39ee89d2320a99f34734658433c",
+    "drbdsetup": "378c2467374109c1a69073a2345cb4b4e1808a2e7514c120ba27545fc7590b09",
+    "drbdmeta": "bdc1f66ac530007ca3116dab3bf2ff4683e5f76a118e37bad3b334a9be1e1523",
+    "drbdadm-84": "1abb74cca3480077483cfa24a4fb29b4370c24c44bc83524c339a1901f7c4dad",
+    "drbdsetup-84": "e3c059f0223dd698df7bd3c2dde17b2fa81165b11cb74bdd8c7d272ed4180c0c"
+  }
+}

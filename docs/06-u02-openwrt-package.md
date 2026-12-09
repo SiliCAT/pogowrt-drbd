@@ -1,6 +1,6 @@
 # U02.05 — OpenWrt 原生软件包设计
 
-日期：2026-12-09。状态：初版配方待 SDK 实测；U03/U04/U05 独立验收。
+日期：2026-12-09。状态：**U02.05 PASS，正式收尾。** 配方经 U03 原生 SDK 构建验证；U04/U05 交付物审核独立进行。
 
 ## 01 程序调用与路径
 
@@ -41,3 +41,7 @@ package/drbd-utils/Makefile 使用正式 tarball、PKG_HASH、OpenWrt Build/Conf
 scripts/build-u03-package.sh 从 u00.lock 下载、校验 SDK+源 tarball，验证两补丁锁，暂存配方与两补丁至 SDK package/drbd-utils/patches，预填 dl 源，make defconfig 后确认 CONFIG_PACKAGE_drbd-utils=m，make -j1 package/drbd-utils/compile V=s。暂不更新 feeds，仅 SDK 自带 toolchain 包及 libc；若 SDK 前置或依赖检查失败，按实际日志最小修订。保存完整日志、实际 SDK config、生成 config 文件、五 ELF 的 readelf/file/hash、APK 和 hash。没有安装到目标或执行 ARM。U03 workflow 先获得候选包，U03/U04/U05 仍逐项审核，不凭 green 状态自动结项。U06 严格复现性另做；官方 SDK 与最终自建工具链仍需复验。
 
     bash scripts/build-u03-package.sh "$(mktemp -d /tmp/pogowrt-u03.XXXXXX)"
+
+## 07 正式收尾（2026-12-09）
+
+U02.05.01–05 的设计及配方已完成。Run #1 原生编译和 mkpkg 成功，证据采集因 SDK AUTOREMOVE 失败；Run #2 仅关闭自动清理并细化证据输出，完整成功。详见 [U03 验收底本](07-u03-native-build.md)。五个原始 ELF 的 NEEDED 均为 libgcc_s.so.1、libc.so；实际 mkpkg 元数据 drbd-utils -> libc -> libgcc1，现有 +libc 足以闭合此 SDK 依赖，不增加新依赖。配置及持久化合同不变。U02.05 收尾不等于实际运行、升级、模块分派或持久化部署验收；后续 U04/U05/U07/U08/P03 仍分别验证。
