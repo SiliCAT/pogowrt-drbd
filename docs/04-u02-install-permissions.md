@@ -1,6 +1,6 @@
 # U02.04 — 安装权限专项审核
 
-日期：2026-12-09。状态：静态审核完成，三组暂存安装实验已设计，待 CI 验证。U02.05 不在本轮范围。
+日期：2026-12-09。状态：**U02.04 PASS，正式收尾。** 不引入 Alpine permissions patch；封装层白名单安装。U02.05 尚未实施。
 
 ## 1. 原版与 Alpine 的差异
 
@@ -46,3 +46,26 @@ SDK 固定源码 commit f919e7899d0b6b0edbdc8fdef02b79737b123f6c：
 ## 4. 退出条件
 
 真实构建后的三组对照全部达到预期、日志审核无额外特殊权限或路径异常，才能正式 U02.04 PASS；若失败，定位是 fakeroot/实验环境还是安装逻辑，再决定修订。未生成 APK、未修改正式 package Makefile、未加入权限 patch、未安排实机或内核操作。
+
+## 5. 正式实测验收（2026-12-09）
+
+- 基线 commit [fa50165](https://github.com/SiliCAT/pogowrt-drbd/commit/fa5016583bd1e864d992546c981459ec23b08562)；[Run #4](https://github.com/SiliCAT/pogowrt-drbd/actions/runs/48383497907)，job 148587586233，variant=permissions，stage=complete，exit_code=0。
+- [Artifact](https://github.com/SiliCAT/pogowrt-drbd/actions/runs/48383497907/artifacts/16325531634)：46 个文件，57851 bytes，SHA256 87724dd5a16cd5ebc692afbfe6109b6d3e663ff82781bd68ea32455fd1874b22。审核依据完整 Job 日志与 Artifact 元数据，未独立解包。
+- 双补丁 make tools 回归成功，64-bit off_t 检查 PASS；原 13 条 C 编译警告仍留待独立审核。
+- fakeroot 1.33-1，临时 runner haclient GID 986。P-A 通过 getent shim 模拟组不存在，P-B/P-C 在真实组存在的同一 runner 上执行。
+
+| 验收项 | P-A | P-B | P-C |
+|---|---|---|---|
+| /sbin/drbdadm | 0755 0:0 | 0755 0:0 | 0755 0:0 |
+| /sbin/drbdsetup | 0755 0:0 | 4750 0:986 | 0755 0:0 |
+| /sbin/drbdmeta | 0755 0:0 | 4750 0:986 | 0755 0:0 |
+| /lib/drbd/drbdadm-84 | 0755 0:0 | 0755 0:0 | 0755 0:0 |
+| /lib/drbd/drbdsetup-84 | 0755 0:0 | 4750 0:986 | 0755 0:0 |
+| setuid/setgid 数量 | 0/0 | 3/0 | 0/0 |
+| 普通文件 / 目录 / 链接 | 12 / 16 / 9 | 12 / 16 / 9 | 5 / 3 / 0 |
+| 二进制逐一 cmp | PASS | PASS | PASS |
+| 实验合同 | PASS | PASS | PASS |
+
+原版额外安装三份配置、四份辅助脚本和九个符号链接；P-C 严格五文件白名单，无特殊权限及链接。验收结论：不调用上游 make install、不启用 PKG_INSTALL 默认安装，不引入 Alpine drbdsetup-permissions.patch，不扩展 v84 权限补丁；使用 OpenWrt INSTALL_BIN/INSTALL_DIR 显式安装，五个 ELF 0755 root:root 是正式 APK 验收合同，U05 实证。两份 LINBIT 编译补丁保持冻结。禁止自定义自动启动和内核加载，框架通用生命周期脚本另审。
+
+此处所有权证据仅为 fakeroot 暂存属性，不是 APK 安装验收。五文件白名单是本轮对照实验，不是最终完整 payload；配置/运行时目录/依赖仍待 U02.05。持久状态目录方案见 [专项设计评估](05-u02-state-directory-options.md)，尚未选择或部署。
