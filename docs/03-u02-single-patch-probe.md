@@ -1,6 +1,6 @@
 # U02.01–U02.03 — 单补丁兼容性探测
 
-日期：2026-12-09。状态：U02.01 PASS；U02.02 单补丁实验完成（原错误消除，完整构建 FAIL）；U02.03 继续双补丁实验，待 CI 审核。
+日期：2026-12-09。状态：U02.01 PASS；U02.02 单补丁实验完成（原错误消除，完整构建 FAIL）；**U02.03 PASS（双补丁完整构建成功）**。
 
 ## 目标及变量控制
 
@@ -56,3 +56,12 @@ C 组在原有 001 应用后，增加独立 off_t 编译期控制检查：按原
     bash scripts/probe-u02.sh "$(mktemp -d /tmp/pogowrt-u02c-evidence.XXXXXX)" double
 
 新增证据 variant.txt、offt-smoke.c/log、u02-patches.lock、002 原文、patch-002-verification.log、patch-002-apply.log、applied-source-002.diff。U02.04 权限修订、U02.05 封装、U03/U04/U07 均不在本次范围。
+
+## C 组正式验收（2026-12-09）
+
+- [Run #3](https://github.com/SiliCAT/pogowrt-drbd/actions/runs/48382018191)，commit [e05cfd4](https://github.com/SiliCAT/pogowrt-drbd/commit/e05cfd41eaaf01903c52d2f3ca6904f516f5577a)，variant=double，stage=complete，exit_code=0。
+- [Artifact](https://github.com/SiliCAT/pogowrt-drbd/actions/runs/48382018191/artifacts/16324447900)：33 文件，52102 bytes，SHA256 2c2bc4442cd915fa55c88dab9af076d35a03fe007529fea47730dc36076c04e9。完整 Job 日志与 Artifact 元数据审核，未独立解包。
+- 001/002 摘要、正反向应用检查通过；001 前后源码哈希与 B 组一致。64-bit signed off_t、int64_t 类型及 SCNd64 格式控制实验 PASS。九项宿主依赖与 B 组一致，runner 镜像相同。
+- make -j1 tools 耗时约 9.8 秒；v9 drbdadm/drbdsetup/drbdmeta、v84 drbdadm-84/drbdsetup-84 五项均完成链接并通过存在性、非空、可执行检查；无新增编译阻塞。此前 off64_t 和格式错误消失。
+- C 警告 13 条（v9 7/v84 6）：12 条 -Waddress（数组地址判断），1 条 -Wmaybe-uninitialized（v9 drbdsetup timeout_parms.timeout_type）。保留原始日志，不为了消除警告扩大补丁范围；后续应独立审核行为，尤其 v84 资源和 backing_dev 判断、v9 超时解析。
+- 冻结 001、002 两份必要编译兼容补丁（+25/-20，两个 v9 源文件），无自行设计兼容修订。U02.01–03 PASS。此为直接编译探测，不代替 U03/U04/U07。下一阶段：[U02.04 权限审核](04-u02-install-permissions.md)。

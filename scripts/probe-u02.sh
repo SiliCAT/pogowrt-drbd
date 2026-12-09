@@ -5,11 +5,11 @@ export LC_ALL=C TZ=UTC
 umask 022
 project=$(cd -- "$(dirname -- "$0")/.." && pwd)
 if [[ $# -lt 1 || $# -gt 2 ]]; then
-    echo "Usage: bash scripts/probe-u02.sh EVIDENCE_DIR [single|double]" >&2
+    echo "Usage: bash scripts/probe-u02.sh EVIDENCE_DIR [single|double|permissions]" >&2
     exit 2
 fi
 variant=${2:-single}
-if [[ $variant != single && $variant != double ]]; then
+if [[ $variant != single && $variant != double && $variant != permissions ]]; then
     echo "Unknown experiment variant: $variant" >&2
     exit 2
 fi
@@ -172,7 +172,7 @@ stage=patch-apply
     [[ $rc -eq 1 ]]
 ) 2>&1 | tee "$evidence/patch-apply.log"
 
-if [[ $variant == double ]]; then
+if [[ $variant != single ]]; then
     stage=offt-smoke
     cat > "$work/offt-smoke.c" <<'EOF'
 #define _GNU_SOURCE
@@ -261,5 +261,9 @@ stage=outputs
 for name in user/v9/drbdadm user/v9/drbdsetup user/v9/drbdmeta user/v84/drbdadm-84 user/v84/drbdsetup-84; do
     [[ -s $name && -x $name ]]
 done
+if [[ $variant == permissions ]]; then
+    stage=install-audit
+    bash "$project/scripts/audit-u0204-install.sh" "$src" "$evidence/install-audit"
+fi
 stage=complete
 printf '%s-patch tools build completed; U02.03 audit, U04 and U07 are still pending.\n' "$variant"
