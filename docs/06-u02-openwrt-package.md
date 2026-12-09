@@ -35,3 +35,9 @@
 ## 05 初版配方
 
 package/drbd-utils/Makefile 使用正式 tarball、PKG_HASH、OpenWrt Build/Configure/Default 与 Build/Compile/Default(tools)，无 PKG_INSTALL，无上游 install。使用 SDK 原生 TARGET_* 参数而非强制复用探测 CFLAGS，新增 SDK flags 属正常工程变量；保留目标配置和 8.4 特性合同。INSTALL_BIN/INSTALL_DIR/INSTALL_DATA 显式 payload：5 ELF + 2 config + 1 license（另有 OpenWrt 框架自动 metadata）。源补丁仅 001/002，保留根 patches/ 为唯一来源；SDK 暂存时复制到 package/drbd-utils/patches。未修改 pogowrt-root、内核、设备或系统配置。
+
+## 06 SDK 验证入口
+
+scripts/build-u03-package.sh 从 u00.lock 下载、校验 SDK+源 tarball，验证两补丁锁，暂存配方与两补丁至 SDK package/drbd-utils/patches，预填 dl 源，make defconfig 后确认 CONFIG_PACKAGE_drbd-utils=m，make -j1 package/drbd-utils/compile V=s。暂不更新 feeds，仅 SDK 自带 toolchain 包及 libc；若 SDK 前置或依赖检查失败，按实际日志最小修订。保存完整日志、实际 SDK config、生成 config 文件、五 ELF 的 readelf/file/hash、APK 和 hash。没有安装到目标或执行 ARM。U03 workflow 先获得候选包，U03/U04/U05 仍逐项审核，不凭 green 状态自动结项。U06 严格复现性另做；官方 SDK 与最终自建工具链仍需复验。
+
+    bash scripts/build-u03-package.sh "$(mktemp -d /tmp/pogowrt-u03.XXXXXX)"
