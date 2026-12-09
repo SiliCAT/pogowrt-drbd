@@ -1,0 +1,111 @@
+name: U06 - Native reproducibility baseline
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - inputs/u04-u05-accepted.lock.json
+      - scripts/compare-u06.py
+      - .github/workflows/u06-reproduce.yml
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        case: [A, B]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Confirm unchanged U03 build inputs and record host
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          git diff --exit-code 6959be6ac1c04c8146ba0d8630ead10dcfd1445e HEAD -- package/drbd-utils patches inputs/u00.lock inputs/u02-patches.lock scripts/build-u03-package.sh
+          {
+            date -u '+%FT%TZ'
+            id
+            hostname
+            printf 'WANT_DRBD_REPRODUCIBLE_BUILD=%s\nSOURCE_DATE_EPOCH=%s\n' "${WANT_DRBD_REPRODUCIBLE_BUILD-<unset>}" "${SOURCE_DATE_EPOCH-<unset>}"
+            uname -a
+          } | tee evidence/environment.txt
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bison flex ca-certificates curl git file zstd \
+            gawk gettext libncurses-dev libssl-dev python3 python3-setuptools \
+            rsync unzip wget patch perl time bzip2
+          dpkg-query -W gcc g++ make bison flex curl git file zstd gawk gettext python3 rsync unzip patch libc6 | tee evidence/host-packages.txt
+          bash -n scripts/build-u03-package.sh
+      - name: Repeat unchanged native SDK build
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash scripts/build-u03-package.sh evidence/package 2>&1 | tee evidence/u03.log
+      - name: Archive independent candidate
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: u06-${{ matrix.case }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error
+  compare:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Obtain exact candidates and accepted baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence work/sdk work/A work/B work/baseline
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" > evidence/current-artifacts.json
+          for case in A B; do
+            name="u06-$case-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            jq -e --arg name "$name" '[.artifacts[] | select(.name==$name and .expired==false)] | if length==1 then .[0] else error("artifact count") end' evidence/current-artifacts.json > "evidence/$case-artifact.json"
+            id=$(jq -r .id "evidence/$case-artifact.json")
+            hash=$(jq -r '.digest | sub("^sha256:";"")' "evidence/$case-artifact.json")
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "work/$case.zip"
+            printf '%s  %s\n' "$hash" "work/$case.zip" | sha256sum --check --strict
+            unzip -q "work/$case.zip" -d "work/$case"
+            test "$(cat "work/$case/package/project-commit.txt")" = "$GITHUB_SHA"
+          done
+          id=$(jq -r .artifact_id inputs/u04-u05-accepted.lock.json)
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id" > evidence/baseline-artifact.json
+          jq -e --slurpfile lock inputs/u04-u05-accepted.lock.json '.id==$lock[0].artifact_id and .name==$lock[0].artifact_name and .expired==false and .digest==("sha256:"+$lock[0].artifact_sha256) and .workflow_run.id==$lock[0].run_id and .workflow_run.head_sha==$lock[0].commit' evidence/baseline-artifact.json
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > work/baseline.zip
+          printf '%s  %s\n' "$(jq -r .artifact_sha256 inputs/u04-u05-accepted.lock.json)" work/baseline.zip | sha256sum --check --strict
+          unzip -q work/baseline.zip -d work/baseline
+      - name: Prepare SDK host apk only
+        shell: bash
+        run: |
+          set -euo pipefail
+          row=$(awk -F'|' '$1 ~ /^openwrt-sdk-/ {print; n++} END {if(n!=1) exit 1}' inputs/u00.lock)
+          IFS='|' read -r name url hash rest <<< "$row"
+          curl --fail --location --proto '=https' --proto-redir '=https' --retry 3 --max-time 600 -o "work/$name" "$url"
+          printf '%s  %s\n' "$hash" "work/$name" | sha256sum --check --strict
+          tar --zstd -xf "work/$name" -C work/sdk --strip-components=1
+          python3 -m py_compile scripts/compare-u06.py
+      - name: Compare APK, original and final ELF, payload and ADB
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/compare-u06.py work work/sdk evidence/comparison 2>&1 | tee evidence/u06.log
+      - name: Archive comparison evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: u06-comparison-${{ github.run_id }}-${{ github.run_attempt }}
+          path: evidence/
+          if-no-files-found: error

@@ -1,0 +1,39 @@
+{
+  "run_id": 48395391053,
+  "run_attempt": 1,
+  "job_id": 148630283408,
+  "commit": "ed14a14326c822c7fb096b0ed144e23e89f524e2",
+  "artifact_id": 16329139792,
+  "artifact_name": "u04-u05-audit-48395391053-1",
+  "artifact_sha256": "42a772117440569d3f24e9d088b75ffe88e405eeb5dce99e60024fa614a548cd",
+  "source_apk_sha256": "7191edd3ecd0ead3093bd5a28c76fef455d0a52458020f183a64aceb83d5fdf6",
+  "sizes": {
+    "apk_bytes": 316522,
+    "adb_installed_size": 696437,
+    "payload_bytes": 696437,
+    "business_bytes": 696041,
+    "elf_bytes": 677821
+  },
+  "final_elf": {
+    "/sbin/drbdadm": {
+      "size": 196463,
+      "sha256": "309c524fc28719c1442fd77eca2f5e7a392672ef4c07c6698b08f56a1c0ae30d"
+    },
+    "/sbin/drbdsetup": {
+      "size": 129483,
+      "sha256": "84caa34144decad62738fb843a6c8d074d9d37f08cf03a00f3c5b29c6a8a06cd"
+    },
+    "/sbin/drbdmeta": {
+      "size": 94955,
+      "sha256": "9d9bd69a380df1a757b86afce4c00834fe395735fa20a4324c9babbca05e121b"
+    },
+    "/lib/drbd/drbdadm-84": {
+      "size": 167133,
+      "sha256": "f68a9904c927121d4beadfbe46ee23f2e49e1dff14a962bfdd7fad8d2016c48b"
+    },
+    "/lib/drbd/drbdsetup-84": {
+      "size": 89787,
+      "sha256": "063987620d44c94830f18e877e600df858a4b6e1da6d46498a5d511e28c6a078"
+    }
+  }
+}
