@@ -151,32 +151,7 @@ stage=patch-apply
     # Reject unexpected files/statistics and already-applied or failing hunks.
     stats=$(git apply --numstat "$patch_file")
     printf '%s\n' "$stats"
-    [[ $stats == 
-args=(
-    "--build=$build" "--host=$target"
-    --prefix=/usr --sbindir=/sbin --sysconfdir=/etc --localstatedir=/var
-    --with-distro=generic --with-84support --without-83support
-    --without-udev --without-xen --without-pacemaker --without-heartbeat
-    --without-rgmanager --without-bashcompletion --without-manual --without-drbdmon
-    --with-initscripttype=none --with-systemdunitdir=no
-)
-printf '%q ' ./configure "${args[@]}" > "$evidence/configure-command.txt"
-printf '\n' >> "$evidence/configure-command.txt"
-./configure "${args[@]}" 2>&1 | tee "$evidence/configure.log"
-
-stage=make-tools
-# Upstream target preserves shared -> v9 -> scripts -> v84 order.
-# Serial make keeps the first compiler failure and its context readable.
-# Only the verified GLOB_MAGCHAR patch above; no install, no test, no target execution.
-make -j1 tools 2>&1 | tee "$evidence/make.log"
-
-stage=outputs
-for name in user/v9/drbdadm user/v9/drbdsetup user/v9/drbdmeta user/v84/drbdadm-84 user/v84/drbdsetup-84; do
-    [[ -s $name && -x $name ]]
-done
-stage=complete
-printf 'Single-patch tools build completed; U02.03 audit, U04 and U07 are still pending.\n'
-20\t15\tuser/v9/drbdadm_parser.c' ]]
+    [[ $stats == $'20\t15\tuser/v9/drbdadm_parser.c' ]]
     sha256sum user/v9/drbdadm_parser.c
     cp user/v9/drbdadm_parser.c "$work/drbdadm_parser.c.before"
     git apply --check --verbose "$patch_file"
@@ -208,7 +183,7 @@ printf '\n' >> "$evidence/configure-command.txt"
 stage=make-tools
 # Upstream target preserves shared -> v9 -> scripts -> v84 order.
 # Serial make keeps the first compiler failure and its context readable.
-# No patch, no install, no test, no target execution.
+# Only the verified GLOB_MAGCHAR patch above; no install, no test, no target execution.
 make -j1 tools 2>&1 | tee "$evidence/make.log"
 
 stage=outputs
@@ -216,4 +191,4 @@ for name in user/v9/drbdadm user/v9/drbdsetup user/v9/drbdmeta user/v84/drbdadm-
     [[ -s $name && -x $name ]]
 done
 stage=complete
-printf 'Original tools build completed; U04 and U07 are still untested.\n'
+printf 'Single-patch tools build completed; U02.03 audit, U04 and U07 are still pending.\n'
